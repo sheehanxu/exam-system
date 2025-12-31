@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI智能阅卷系统</title>
+    <script src="https://docs.opencv.org/4.8.0/opencv.js"></script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            width: 100%;
+        }
+
+        .header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+
+        .header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
+        }
+
+        .status-badge {
+            display: inline-block;
+            padding: 8px 20px;
+            background: rgba(255,255,255,0.2);
+            backdrop-filter: blur(10px);
+            border-radius: 20px;
+            font-size: 0.9em;
+        }
+
+        .main-card {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+
+        .video-container {
+            position: relative;
+            background: #000;
+            aspect-ratio: 4/3;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #videoElement {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+        }
+
+        #canvasElement {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        .overlay-info {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0,0,0,0.7);
+            color: white;
+            padding: 15px;
+            border-radius: 10px;
+            font-size: 0.9em;
+            backdrop-filter: blur(10px);
+        }
+
+        .marker-status {
+            display: flex;
+            gap: 10px;
+            margin-top: 10px;
+        }
+
+        .marker-dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            background: #ff4444;
+            transition: background 0.3s;
+        }
+
+        .marker-dot.detected {
+            background: #44ff44;
+            box-shadow: 0 0 10px #44ff44;
+        }
+
+        .controls {
+            padding: 20px;
+            display: flex;
+            gap: 15px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+
+        .btn {
+            padding: 12px 30px;
+            border: none;
+            border-radius: 10px;
+            font-size: 1em;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102,126,234,0.3);
+        }
+
+        .btn-success {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+            color: white;
+        }
+
+        .btn-success:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .result-card {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            padding: 30px;
+            margin-top: 20px;
+            display: none;
+        }
+
+        .result-card.show {
+            display: block;
+            animation: slideUp 0.5s ease-out;
+        }
+
+        @keyframes slideUp {
+            from {
+                opacity: 0;
+                transform: translateY(30px);
+            }
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
+        }
+
+        .score-display {
+            text-align: center;
+            padding: 30px;
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            border-radius: 15px;
+            color: white;
+            margin-bottom: 20px;
+        }
+
+        .score-display h2 {
+            font-size: 3em;
+            margin: 10px 0;
+        }
+
+        .points-list {
+            display: grid;
+            gap: 15px;
+        }
+
+        .point-item {
+            padding: 15px;
+            background: #f8f9fa;
+            border-radius: 10px;
+            border-left: 4px solid #667eea;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .point-content {
+            flex: 1;
+        }
+
+        .point-score {
+            font-size: 1.5em;
+            font-weight: bold;
+            color: #667eea;
+            margin-left: 20px;
+        }
+
+        .point-reason {
+            font-size: 0.9em;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+
+        .loading.show {
+            display: block;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 10px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        .ocr-text {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin: 20px 0;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+
+        .ocr-text h3 {
+            margin-bottom: 10px;
+            color: #333;
+        }
+
+        .ocr-text pre {
+            white-space: pre-wrap;
+            word-wrap: break-word;
+            font-family: 'Courier New', monospace;
+            line-height: 1.6;
+        }
+
+        .error-message {
+            background: #ffe6e6;
+            color: #d32f2f;
+            padding: 15px;
+            border-radius: 10px;
+            border-left: 4px solid #d32f2f;
+            margin: 10px 0;
+            display: none;
+        }
+
+        .error-message.show {
+            display: block;
+        }
+
+        @media (max-width: 768px) {
+            .header h1 {
+                font-size: 1.8em;
+            }
+            
+            .score-display h2 {
+                font-size: 2em;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>🎯 AI智能阅卷系统</h1>
+            <div class="status-badge" id="statusBadge">等待OpenCV加载...</div>
+        </div>
+
+        <div class="main-card">
+            <div class="video-container">
+                <video id="videoElement" autoplay playsinline></video>
+                <canvas id="canvasElement"></canvas>
+                
+                <div class="overlay-info">
+                    <div><strong>标签检测状态</strong></div>
+                    <div class="marker-status">
+                        <div class="marker-dot" id="marker0" title="标签0"></div>
+                        <div class="marker-dot" id="marker1" title="标签1"></div>
+                        <div class="marker-dot" id="marker2" title="标签2"></div>
+                    </div>
+                    <div style="margin-top: 10px; font-size: 0.85em;">
+                        <span id="detectionInfo">未检测到标签</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="controls">
+                <button class="btn btn-primary" id="startBtn">
+                    📷 启动相机
+                </button>
+                <button class="btn btn-success" id="captureBtn" disabled>
+                    ✅ 识别并评分
+                </button>
+            </div>
+        </div>
+
+        <div class="error-message" id="errorMessage"></div>
+
+        <div class="loading" id="loadingIndicator">
+            <div class="spinner"></div>
+            <p>正在处理中，请稍候...</p>
+        </div>
+
+        <div class="result-card" id="resultCard">
+            <div class="score-display">
+                <div>总得分</div>
+                <h2 id="totalScore">0</h2>
+                <div>满分: <span id="maxScore">10</span></div>
+            </div>
+
+            <div class="ocr-text">
+                <h3>📝 识别的答案文本</h3>
+                <pre id="ocrText">等待识别...</pre>
+            </div>
+
+            <h3 style="margin: 20px 0;">📊 给分点详情</h3>
+            <div class="points-list" id="pointsList"></div>
+        </div>
+    </div>
+
+    <script>
+        // ==================== 配置区 ====================
+        const CONFIG = {
+            // API代理模式（必须为 true，这样才会去请求 Vercel 的后端）
+            useProxy: true,  
+            
+            // 代理端点
+            proxyEndpoints: {
+                ocr: '/api/ocr',
+                grade: '/api/grade'
+            },
+            
+            // ⚠️ 敏感信息已清理：前端不再需要这些 Key，它们现在安全地保存在 Vercel 环境变量里
+            aliyun: {
+                accessKeyId: '',      // 留空
+                accessKeySecret: '',  // 留空
+                endpoint: 'https://ocr-api.cn-hangzhou.aliyuncs.com'
+            },
+            
+            siliconflow: {
+                apiKey: '',           // 留空
+                endpoint: 'https://api.siliconflow.cn/v1/chat/completions',
+                model: 'deepseek-ai/DeepSeek-V3' // 更新为 DeepSeek
+            },
+            
+            // ArUco配置
+            aruco: {
+                dictionary: cv.DICT_4X4_50,
+                markerIds: [0, 1, 2]
+            },
+            
+            // 演示模式（关闭演示模式，使用真实 API）
+            demoMode: false
+        };
+
+        // ==================== 全局变量 ====================
+        let video, canvas, ctx;
+        let isProcessing = false;
+        let detectedMarkers = new Set();
+        let answerData = null;
+        let stream = null;
+
+        // ==================== 初始化 ====================
+        window.onload = async () => {
+            video = document.getElementById('videoElement');
+            canvas = document.getElementById('canvasElement');
+            ctx = canvas.getContext('2d');
+
+            // 等待OpenCV加载
+            await waitForOpenCV();
+            document.getElementById('statusBadge').textContent = '✅ 系统就绪';
+
+            // 加载答案模板
+            await loadAnswerTemplate();
+
+            // 绑定事件
+            document.getElementById('startBtn').addEventListener('click', startCamera);
+            document.getElementById('captureBtn').addEventListener('click', captureAndGrade);
+        };
+
+        function waitForOpenCV() {
+            return new Promise((resolve) => {
+                if (typeof cv !== 'undefined' && cv.getBuildInformation) {
+                    resolve();
+                } else {
+                    setTimeout(() => waitForOpenCV().then(resolve), 100);
+                }
+            });
+        }
+
+        async function loadAnswerTemplate() {
+            try {
+                const response = await fetch('answer.json');
+                answerData = await response.json();
+                console.log('答案模板加载成功:', answerData);
+            } catch (error) {
+                console.error('加载答案模板失败，使用默认配置:', error);
+                answerData = {
+                    tag_sequence: [0, 1, 2],
+                    question: {
+                        total_score: 10,
+                        scoring_points: [
+                            { id: 1, content: '给分点1', keywords: [], score: 3 },
+                            { id: 2, content: '给分点2', keywords: [], score: 3 },
+                            { id: 3, content: '给分点3', keywords: [], score: 4 }
+                        ]
+                    }
+                };
+            }
+        }
+
+        // ==================== 相机控制 ====================
+        async function startCamera() {
+            try {
+                stream = await navigator.mediaDevices.getUserMedia({
+                    video: { 
+                        facingMode: 'environment',
+                        width: { ideal: 1920 },
+                        height: { ideal: 1080 }
+                    }
+                });
+                
+                video.srcObject = stream;
+                video.play();
+
+                video.onloadedmetadata = () => {
+                    canvas.width = video.videoWidth;
+                    canvas.height = video.videoHeight;
+                    detectMarkers();
+                };
+
+                document.getElementById('startBtn').textContent = '📷 相机运行中';
+                document.getElementById('startBtn').disabled = true;
+            } catch (error) {
+                showError('无法访问相机: ' + error.message);
+            }
+        }
+
+        // ==================== ArUco标签检测 ====================
+        function detectMarkers() {
+            if (!stream) return;
+
+            requestAnimationFrame(detectMarkers);
+
+            if (video.readyState === video.HAVE_ENOUGH_DATA) {
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                let src = cv.imread(canvas);
+                let gray = new cv.Mat();
+                cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+
+                // 创建ArUco字典和检测器
+                let dictionary = new cv.aruco_Dictionary(CONFIG.aruco.dictionary);
+                let markerCorners = new cv.MatVector();
+                let markerIds = new cv.Mat();
+                let params = new cv.aruco_DetectorParameters();
+
+                // 检测标签
+                cv.aruco_detectMarkers(gray, dictionary, markerCorners, markerIds, params);
+
+                detectedMarkers.clear();
+
+                if (markerIds.rows > 0) {
+                    // 绘制检测到的标签
+                    cv.aruco_drawDetectedMarkers(src, markerCorners, markerIds);
+
+                    // 更新检测状态
+                    for (let i = 0; i < markerIds.rows; i++) {
+                        let markerId = markerIds.data32S[i];
+                        if (CONFIG.aruco.markerIds.includes(markerId)) {
+                            detectedMarkers.add(markerId);
+                        }
+                    }
+                }
+
+                // 更新UI
+                updateMarkerStatus();
+
+                // 将结果绘制到canvas
+                cv.imshow('canvasElement', src);
+
+                // 清理
+                src.delete();
+                gray.delete();
+                markerCorners.delete();
+                markerIds.delete();
+            }
+        }
+
+        function updateMarkerStatus() {
+            CONFIG.aruco.markerIds.forEach(id => {
+                const dot = document.getElementById(`marker${id}`);
+                if (detectedMarkers.has(id)) {
+                    dot.classList.add('detected');
+                } else {
+                    dot.classList.remove('detected');
+                }
+            });
+
+            const captureBtn = document.getElementById('captureBtn');
+            const detectionInfo = document.getElementById('detectionInfo');
+
+            if (detectedMarkers.size === 3) {
+                captureBtn.disabled = false;
+                detectionInfo.textContent = '✅ 三个标签已检测，可以识别';
+                detectionInfo.style.color = '#44ff44';
+            } else {
+                captureBtn.disabled = true;
+                detectionInfo.textContent = `检测到 ${detectedMarkers.size}/3 个标签`;
+                detectionInfo.style.color = '#ffaa44';
+            }
+        }
+
+        // ==================== 图像处理和识别 ====================
+        async function captureAndGrade() {
+            if (isProcessing) return;
+            isProcessing = true;
+
+            showLoading(true);
+            hideError();
+
+            try {
+                // 1. 捕获并处理图像
+                const processedImage = await captureAndProcessImage();
+                
+                // 2. 调用OCR识别
+                const ocrText = await recognizeWithOCR(processedImage);
+                document.getElementById('ocrText').textContent = ocrText;
+                
+                // 3. AI评分
+                const gradingResult = await gradeWithAI(ocrText);
+                
+                // 4. 显示结果
+                displayResults(gradingResult);
+                
+            } catch (error) {
+                showError('处理失败: ' + error.message);
+                console.error(error);
+            } finally {
+                isProcessing = false;
+                showLoading(false);
+            }
+        }
+
+        async function captureAndProcessImage() {
+            return new Promise((resolve) => {
+                // 获取当前帧
+                ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+                
+                let src = cv.imread(canvas);
+                let gray = new cv.Mat();
+                cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+
+                // 检测标签位置
+                let dictionary = new cv.aruco_Dictionary(CONFIG.aruco.dictionary);
+                let markerCorners = new cv.MatVector();
+                let markerIds = new cv.Mat();
+                let params = new cv.aruco_DetectorParameters();
+                cv.aruco_detectMarkers(gray, dictionary, markerCorners, markerIds, params);
+
+                // 提取标签中心点
+                let markers = {};
+                for (let i = 0; i < markerIds.rows; i++) {
+                    let id = markerIds.data32S[i];
+                    let corners = markerCorners.get(i);
+                    let center = {
+                        x: (corners.data32F[0] + corners.data32F[2] + corners.data32F[4] + corners.data32F[6]) / 4,
+                        y: (corners.data32F[1] + corners.data32F[3] + corners.data32F[5] + corners.data32F[7]) / 4
+                    };
+                    markers[id] = center;
+                }
+
+                // 透视变换矫正
+                let srcPoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
+                    markers[0].x, markers[0].y,  // 左上
+                    markers[1].x, markers[1].y,  // 右上
+                    markers[1].x, markers[2].y,  // 右下（估算）
+                    markers[2].x, markers[2].y   // 左下
+                ]);
+
+                let width = Math.hypot(markers[1].x - markers[0].x, markers[1].y - markers[0].y);
+                let height = Math.hypot(markers[2].x - markers[0].x, markers[2].y - markers[0].y);
+
+                let dstPoints = cv.matFromArray(4, 1, cv.CV_32FC2, [
+                    0, 0,
+                    width, 0,
+                    width, height,
+                    0, height
+                ]);
+
+                let M = cv.getPerspectiveTransform(srcPoints, dstPoints);
+                let warped = new cv.Mat();
+                cv.warpPerspective(src, warped, M, new cv.Size(width, height));
+
+                // 图像增强
+                cv.GaussianBlur(warped, warped, new cv.Size(3, 3), 0);
+                
+                // 转换为base64
+                cv.imshow('canvasElement', warped);
+                const base64Image = canvas.toDataURL('image/jpeg', 0.9).split(',')[1];
+
+                // 清理
+                src.delete(); gray.delete(); warped.delete();
+                markerCorners.delete(); markerIds.delete();
+                srcPoints.delete(); dstPoints.delete(); M.delete();
+
+                resolve(base64Image);
+            });
+        }
+
+        // ==================== 阿里云OCR ====================
+        async function recognizeWithOCR(base64Image) {
+            try {
+                if (CONFIG.useProxy) {
+                    // 使用代理模式（推荐）
+                    const response = await fetch(CONFIG.proxyEndpoints.ocr, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ image: base64Image })
+                    });
+                    
+                    const result = await response.json();
+                    if (!result.success) throw new Error(result.error);
+                    return result.text;
+                    
+                } else {
+                    // 直接调用模式（仅演示，不推荐）
+                    throw new Error('直接调用需要签名算法，请使用代理模式');
+                }
+            } catch (error) {
+                console.error('OCR识别失败:', error);
+                
+                if (CONFIG.demoMode) {
+                    // 演示模式：返回模拟数据
+                    return `【演示模式 - 模拟OCR结果】
+
+答：党员的先进性是要在自我革命的基础上，当事先进性与革命的进程有紧密的关系，也草率充实其技能和本领。了解反映以后的这些世界，行宁复改，作为在李先生。也可以发动关系人需记来，高阶级想党员的先进性以帮助者等的发现，以反映人，为一苛苟，我怎达。
+
+【提示】实际部署时请配置Vercel代理API`;
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        // ==================== AI评分 ====================
+        async function gradeWithAI(studentAnswer) {
+            const question = answerData.question;
+            
+            const prompt = `${question.grading_prompt || '你是专业的阅卷老师'}
+
+参考答案：
+${question.reference_answer || '参考答案未提供'}
+
+给分点（共${question.total_score}分）：
+${question.scoring_points.map(p => 
+    `${p.id}. ${p.content}（${p.score}分）\n   关键词：${p.keywords.join('、')}`
+).join('\n')}
+
+学生答案：
+${studentAnswer}
+
+请严格按照给分点评分，返回JSON格式：
+{
+  "total_score": 总分数字,
+  "point_scores": [
+    {"point_id": 1, "score": 得分, "reason": "简短理由"},
+    {"point_id": 2, "score": 得分, "reason": "简短理由"}
+  ]
+}`;
+
+            try {
+                let result;
+                
+                if (CONFIG.useProxy) {
+                    // 使用代理模式
+                    const response = await fetch(CONFIG.proxyEndpoints.grade, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({ prompt })
+                    });
+                    
+                    const data = await response.json();
+                    if (!data.success) throw new Error(data.error);
+                    result = data.data;
+                    
+                } else {
+                    // 直接调用模式
+                    const response = await fetch(CONFIG.siliconflow.endpoint, {
+                        method: 'POST',
+                        headers: {
+                            'Authorization': `Bearer ${CONFIG.siliconflow.apiKey}`,
+                            'Content-Type': 'application/json'
+                        },
+                        body: JSON.stringify({
+                            model: CONFIG.siliconflow.model,
+                            messages: [{ role: 'user', content: prompt }],
+                            temperature: 0.3,
+                            max_tokens: 1000,
+                            response_format: { type: 'json_object' }
+                        })
+                    });
+                    
+                    if (!response.ok) throw new Error(`AI API错误: ${response.status}`);
+                    result = await response.json();
+                }
+                
+                const content = result.choices[0].message.content;
+                return JSON.parse(content);
+                
+            } catch (error) {
+                console.error('AI评分失败:', error);
+                
+                if (CONFIG.demoMode) {
+                    // 演示模式：返回模拟数据
+                    return {
+                        total_score: 7,
+                        point_scores: question.scoring_points.map((p, i) => ({
+                            point_id: p.id,
+                            score: i === 0 ? p.score : Math.floor(p.score * 0.7),
+                            reason: `【演示模式】${i === 0 ? '答出关键点' : '部分正确'}`
+                        }))
+                    };
+                } else {
+                    throw error;
+                }
+            }
+        }
+
+        // ==================== UI更新 ====================
+        function displayResults(gradingResult) {
+            document.getElementById('totalScore').textContent = gradingResult.total_score;
+            document.getElementById('maxScore').textContent = answerData.question.total_score;
+
+            const pointsList = document.getElementById('pointsList');
+            pointsList.innerHTML = '';
+
+            gradingResult.point_scores.forEach(ps => {
+                const point = answerData.question.scoring_points.find(p => p.id === ps.point_id);
+                const pointDiv = document.createElement('div');
+                pointDiv.className = 'point-item';
+                pointDiv.innerHTML = `
+                    <div class="point-content">
+                        <strong>给分点 ${ps.point_id}：${point?.content || ''}</strong>
+                        <div class="point-reason">${ps.reason}</div>
+                    </div>
+                    <div class="point-score">${ps.score}/${point?.score || 0}分</div>
+                `;
+                pointsList.appendChild(pointDiv);
+            });
+
+            document.getElementById('resultCard').classList.add('show');
+        }
+
+        function showLoading(show) {
+            document.getElementById('loadingIndicator').classList.toggle('show', show);
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = '❌ ' + message;
+            errorDiv.classList.add('show');
+        }
+
+        function hideError() {
+            document.getElementById('errorMessage').classList.remove('show');
+        }
+
+        // ==================== 工具函数 ====================
+        function base64ToBlob(base64, mimeType) {
+            const byteString = atob(base64);
+            const ab = new ArrayBuffer(byteString.length);
+            const ia = new Uint8Array(ab);
+            for (let i = 0; i < byteString.length; i++) {
+                ia[i] = byteString.charCodeAt(i);
+            }
+            return new Blob([ab], { type: mimeType });
+        }
+    </script>
+</body>
+</html>

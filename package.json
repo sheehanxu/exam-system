@@ -1,0 +1,9 @@
+{
+  "name": "exam-grading-system",
+  "version": "1.0.0",
+  "dependencies": {
+    "@alicloud/ocr-api20210707": "^3.1.2",
+    "@alicloud/openapi-client": "^0.4.10",
+    "@alicloud/tea-util": "^1.4.7"
+  }
+}
